@@ -30,7 +30,7 @@ def test_fewer_than_ten_campaigns_are_all_returned():
     totals = aggregate(["campaign_id", "date", "impressions", "clicks", "spend", "conversions"], [
         ["CMP001", "2025-01-01", "100", "5", "1.00", "1"],
         ["CMP002", "2025-01-01", "100", "3", "2.00", "1"],
-    ])
+    ]).totals
 
     assert [c.campaign_id for c in top_by_ctr(totals)] == ["CMP001", "CMP002"]
     assert [c.campaign_id for c in top_by_cpa(totals)] == ["CMP001", "CMP002"]

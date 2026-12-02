@@ -5,12 +5,14 @@ Pure logic: it receives already-split CSV rows and knows nothing about how they 
 
 import csv
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from operator import itemgetter
 from pathlib import Path
 
 INPUT_COLUMNS = ("campaign_id", "impressions", "clicks", "spend", "conversions")
+
+MAX_SKIP_EXAMPLES = 5
 
 REPORT_HEADER = [
     "campaign_id",
@@ -50,33 +52,89 @@ class CampaignTotals:
         return Fraction(self.spend_cents, 100 * self.conversions)
 
 
+@dataclass
+class Aggregation:
+    """Per-campaign totals, plus the rows that were skipped on the way."""
+
+    totals: dict[str, CampaignTotals] = field(default_factory=dict)
+    rows: int = 0
+    skipped: int = 0
+    skip_examples: list[str] = field(default_factory=list)
+
+
 def parse_cents(text: str) -> int:
-    """Parse a decimal amount with at most 2 decimals into integer cents, without going through float."""
-    whole, _, fraction = text.partition(".")
+    """Parse a non-negative amount with at most 2 decimals into integer cents, without going through float.
+
+    Raises ValueError for anything else (e.g. '1.234', '-0.50', '5.', 'ten').
+    """
+    whole, dot, fraction = text.partition(".")
+    if "-" in whole or (dot and not (len(fraction) in (1, 2) and fraction.isdecimal())):
+        raise ValueError(f"invalid amount: {text!r}")
     return int(whole) * 100 + int(fraction.ljust(2, "0"))
 
 
-def aggregate(header: list[str] | None, rows: Iterable[list[str]]) -> dict[str, CampaignTotals]:
+def _parse_count(name: str, text: str) -> int:
+    try:
+        value = int(text)
+    except ValueError:
+        raise ValueError(f"invalid {name}: {text!r}") from None
+    if value < 0:
+        raise ValueError(f"negative {name}: {text!r}")
+    return value
+
+
+def _parse_spend(text: str) -> int:
+    try:
+        return parse_cents(text)
+    except ValueError:
+        raise ValueError(f"invalid spend: {text!r}") from None
+
+
+def aggregate(header: list[str] | None, rows: Iterable[list[str]], strict: bool = False) -> Aggregation:
     """Sum rows per campaign. Columns are found by name in header; extra columns are ignored.
 
+    Malformed rows are skipped and counted; the first few are kept as "line N: reason" examples.
+    With strict, the first malformed row raises InputError instead.
+    Line numbers assume one record per physical line, with the header on line 1.
     header is None for a completely empty file, which yields no campaigns.
     """
+    result = Aggregation()
     if header is None:
-        return {}
+        return result
     missing = [name for name in INPUT_COLUMNS if name not in header]
     if missing:
         raise InputError(f"missing required column: {', '.join(missing)}")
+    width = len(header)
     pick = itemgetter(*(header.index(name) for name in INPUT_COLUMNS))
-    totals: dict[str, CampaignTotals] = {}
-    for campaign_id, impressions, clicks, spend, conversions in map(pick, rows):
+    totals = result.totals
+    line = 1  # the header; stays 1 when there are no data rows
+    for line, row in enumerate(rows, start=2):
+        try:
+            if len(row) != width:
+                raise ValueError(f"expected {width} fields, got {len(row)}")
+            campaign_id, impressions, clicks, spend, conversions = pick(row)
+            if not campaign_id:
+                raise ValueError("empty campaign_id")
+            impressions = _parse_count("impressions", impressions)
+            clicks = _parse_count("clicks", clicks)
+            spend_cents = _parse_spend(spend)
+            conversions = _parse_count("conversions", conversions)
+        except ValueError as problem:
+            if strict:
+                raise InputError(f"line {line}: {problem}") from None
+            result.skipped += 1
+            if len(result.skip_examples) < MAX_SKIP_EXAMPLES:
+                result.skip_examples.append(f"line {line}: {problem}")
+            continue
         campaign = totals.get(campaign_id)
         if campaign is None:
             campaign = totals[campaign_id] = CampaignTotals(campaign_id)
-        campaign.impressions += int(impressions)
-        campaign.clicks += int(clicks)
-        campaign.spend_cents += parse_cents(spend)
-        campaign.conversions += int(conversions)
-    return totals
+        campaign.impressions += impressions
+        campaign.clicks += clicks
+        campaign.spend_cents += spend_cents
+        campaign.conversions += conversions
+    result.rows = line - 1
+    return result
 
 
 def top_by_ctr(totals: dict[str, CampaignTotals], n: int = 10) -> list[CampaignTotals]:

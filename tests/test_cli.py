@@ -1,3 +1,4 @@
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -142,3 +143,117 @@ def test_missing_arguments_exit_with_code_2():
         main(["--input", "only-input.csv"])
 
     assert exit_info.value.code == 2
+
+
+def test_row_with_wrong_field_count_is_skipped(tmp_path):
+    exit_code, ctr_report, _ = run_on(tmp_path, [
+        "CMP001,2025-01-01,1000,50,10.00",
+        "CMP002,2025-01-01,1000,30,12.00,4",
+    ])
+
+    assert exit_code == 0
+    assert ctr_report == REPORT_HEADER + "CMP002,1000,30,12.00,4,0.0300,3.00\n"
+
+
+@pytest.mark.parametrize(
+    "bad_row",
+    [
+        "",
+        ",2025-01-01,1000,50,10.00,5",
+        "CMP001,2025-01-01,abc,50,10.00,5",
+        "CMP001,2025-01-01,1000,-3,10.00,5",
+        "CMP001,2025-01-01,1000,50,10.00,",
+        "CMP001,2025-01-01,1000,50,10.005,5",
+        "CMP001,2025-01-01,1000,50,-0.50,5",
+        "CMP001,2025-01-01,1000,50,10.,5",
+        "CMP001,2025-01-01,1000,50,ten,5",
+    ],
+    ids=[
+        "blank-line",
+        "empty-campaign-id",
+        "non-numeric-impressions",
+        "negative-clicks",
+        "empty-conversions",
+        "spend-3-decimals",
+        "negative-spend",
+        "spend-trailing-dot",
+        "non-numeric-spend",
+    ],
+)
+def test_malformed_row_is_skipped(tmp_path, bad_row):
+    exit_code, ctr_report, cpa_report = run_on(tmp_path, [bad_row, "CMP002,2025-01-01,1000,30,12.00,4"])
+
+    assert exit_code == 0
+    assert ctr_report == cpa_report == REPORT_HEADER + "CMP002,1000,30,12.00,4,0.0300,3.00\n"
+
+
+ROWS_WITH_SEVEN_BAD = [
+    "CMP002,2025-01-01,1000,30,12.00,4",  # line 2
+    "CMP001,x",  # line 3
+    "CMP002,2025-01-02,1000,30,12.00,4",  # line 4
+    "CMP001,2025-01-01,abc,50,10.00,5",  # line 5
+    "CMP001,2025-01-01,1000,-3,10.00,5",  # line 6
+    "CMP001,2025-01-01,1000,50,1.234,5",  # line 7
+    ",2025-01-01,1000,50,10.00,5",  # line 8
+    "",  # line 9
+    "CMP001,2025-01-01,1000,50,10.00,z",  # line 10
+]
+
+
+@pytest.mark.parametrize(
+    ("prefix", "newline"),
+    [(b"", b"\n"), (b"", b"\r\n"), (b"\xef\xbb\xbf", b"\n")],
+    ids=["lf", "crlf", "bom"],
+)
+def test_skipped_rows_are_reported_with_line_numbers(tmp_path, capsys, prefix, newline):
+    source = tmp_path / "input.csv"
+    lines = [HEADER.strip(), *ROWS_WITH_SEVEN_BAD]
+    source.write_bytes(prefix + b"".join(line.encode() + newline for line in lines))
+
+    assert main(["--input", str(source), "--output", str(tmp_path)]) == 0
+    reported = [line for line in capsys.readouterr().err.splitlines() if line.startswith(("skipped", "..."))]
+    assert reported == [
+        "skipped line 3: expected 6 fields, got 2",
+        "skipped line 5: invalid impressions: 'abc'",
+        "skipped line 6: negative clicks: '-3'",
+        "skipped line 7: invalid spend: '1.234'",
+        "skipped line 8: empty campaign_id",
+        "... and 2 more skipped rows",
+    ]
+
+
+def test_date_and_business_rules_are_not_validated(tmp_path, capsys):
+    exit_code, ctr_report, _ = run_on(tmp_path, [
+        "CMP001,not-a-date,1000,50,10.00,5",
+        "CMP002,2025-01-01,100,150,12.00,200",  # clicks > impressions, conversions > clicks
+    ])
+
+    assert exit_code == 0
+    assert ctr_report == REPORT_HEADER + (
+        "CMP002,100,150,12.00,200,1.5000,0.06\n"
+        "CMP001,1000,50,10.00,5,0.0500,2.00\n"
+    )
+    assert "processed 2 rows, skipped 0," in capsys.readouterr().err
+
+
+def test_strict_mode_fails_on_first_malformed_row(tmp_path, capsys):
+    source = tmp_path / "input.csv"
+    source.write_text(HEADER + "".join(row + "\n" for row in ROWS_WITH_SEVEN_BAD))
+    output = tmp_path / "out"
+
+    assert main(["--input", str(source), "--output", str(output), "--strict"]) == 1
+    assert capsys.readouterr().err.splitlines() == ["error: line 3: expected 6 fields, got 2"]
+    assert not output.exists()
+
+
+def test_summary_goes_to_stderr_and_stdout_stays_empty(tmp_path, capsys):
+    source = tmp_path / "input.csv"
+    source.write_text(HEADER + "".join(row + "\n" for row in ROWS_WITH_SEVEN_BAD))
+    output = tmp_path / "out"
+
+    assert main(["--input", str(source), "--output", str(output)]) == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    summary = captured.err.splitlines()[-2:]
+    assert re.fullmatch(r"processed 9 rows, skipped 7, in \d+\.\d\ds", summary[0])
+    assert summary[1] == f"wrote {output / 'top10_ctr.csv'}, {output / 'top10_cpa.csv'}"
