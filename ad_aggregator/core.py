@@ -29,11 +29,17 @@ class CampaignTotals:
     conversions: int = 0
 
     @property
-    def ctr(self) -> Fraction:
+    def ctr(self) -> Fraction | None:
+        """None when the campaign has no impressions."""
+        if self.impressions == 0:
+            return None
         return Fraction(self.clicks, self.impressions)
 
     @property
-    def cpa(self) -> Fraction:
+    def cpa(self) -> Fraction | None:
+        """None when the campaign has no conversions."""
+        if self.conversions == 0:
+            return None
         return Fraction(self.spend_cents, 100 * self.conversions)
 
 
@@ -57,17 +63,21 @@ def aggregate(rows: Iterable[list[str]]) -> dict[str, CampaignTotals]:
 
 
 def top_by_ctr(totals: dict[str, CampaignTotals], n: int = 10) -> list[CampaignTotals]:
-    """Highest CTR first, ranked on exact values; ties broken by campaign_id."""
-    return sorted(totals.values(), key=lambda c: (-c.ctr, c.campaign_id))[:n]
+    """Highest CTR first, ranked on exact values; ties broken by campaign_id. Campaigns without CTR are left out."""
+    with_ctr = [c for c in totals.values() if c.ctr is not None]
+    return sorted(with_ctr, key=lambda c: (-c.ctr, c.campaign_id))[:n]
 
 
 def top_by_cpa(totals: dict[str, CampaignTotals], n: int = 10) -> list[CampaignTotals]:
-    """Lowest CPA first, ranked on exact values; ties broken by campaign_id."""
-    return sorted(totals.values(), key=lambda c: (c.cpa, c.campaign_id))[:n]
+    """Lowest CPA first, ranked on exact values; ties broken by campaign_id. Campaigns without CPA are left out."""
+    with_cpa = [c for c in totals.values() if c.cpa is not None]
+    return sorted(with_cpa, key=lambda c: (c.cpa, c.campaign_id))[:n]
 
 
-def format_half_up(value: Fraction, places: int) -> str:
-    """Format a non-negative exact value rounded half up, e.g. 0.125 -> '0.13' at 2 places."""
+def format_half_up(value: Fraction | None, places: int) -> str:
+    """Format a non-negative exact value rounded half up, e.g. 0.125 -> '0.13' at 2 places; None -> ''."""
+    if value is None:
+        return ""
     scaled = value * 10**places
     units = (2 * scaled.numerator + scaled.denominator) // (2 * scaled.denominator)
     whole, fraction = divmod(units, 10**places)

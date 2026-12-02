@@ -10,9 +10,9 @@ A campaign missing one metric stays eligible for the other list.
 
 ## Acceptance criteria
 
-- [ ] Zero-conversion campaign: empty CPA cell, absent from top CPA, present in top CTR when it qualifies
-- [ ] Zero-impression campaign: empty CTR cell, absent from top CTR, present in top CPA when it qualifies
-- [ ] No division-by-zero path reachable from any input
+- [x] Zero-conversion campaign: empty CPA cell, absent from top CPA, present in top CTR when it qualifies
+- [x] Zero-impression campaign: empty CTR cell, absent from top CTR, present in top CPA when it qualifies
+- [x] No division-by-zero path reachable from any input
 
 ## Blocked by
 
