@@ -1,0 +1,21 @@
+# #10 Polars strategy
+
+Type: AFK · US: 34, 35, 46, 52 (see [PRD](../prd.md))
+
+## What to build
+
+An optional Polars strategy selectable with `--strategy polars`, imported only when chosen, with an actionable
+install message when missing. It uses exact decimal spend and the same output path. A characterization test pins
+the differences observed in #9. Benchmark it and commit the log.
+
+## Acceptance criteria
+
+- [ ] Selecting Polars without it installed: one-line install hint, exit code 1
+- [ ] Agrees with the stdlib strategies on all agreed fixtures and on the real dataset
+- [ ] Characterization test pins the reviewed stdlib-vs-Polars differences
+- [ ] Polars tests skipped (not failed) when Polars is absent
+- [ ] Polars benchmark log committed
+
+## Blocked by
+
+- [#7](07-parallel-strategy-as-default.md), [#8](08-parallel-benchmark-and-worker-scaling.md), [#9](09-stdlib-vs-polars-parsing-spike.md)
