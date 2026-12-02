@@ -17,17 +17,122 @@ Facts measured on the real file:
 - Clean: no malformed rows, no zero impressions, no clicks > impressions
 - 326,361 rows have conversions = 0, but no campaign has zero total conversions,
   so the CPA = null path is only exercised by tests
+- CTRs are all ≈0.0275 (top 12 span 0.027494–0.027521) and CPAs ≈19.29–19.34: values differ only
+  in the 5th–6th decimal, so ranking MUST use unrounded values (rounded CTRs are nearly all `0.0275`)
+- Float64 spend sums match exact integer-cent sums after 2-decimal rounding for all 50 campaigns
 - `spend` has at most 2 decimals (integer cents are exact); per-campaign impression totals reach 1.37e10 (needs 64-bit ints)
 
 ## Decisions made
 
 - Standalone repo (not a fork of the challenge repo); output CSVs in `results/` are committed
 - Reviewers reproduce the input with `scripts/fetch_data.sh`
+- Language: Python (candidate's strongest language, listed in the JD).
+  Baseline measured (Py 3.11, single process, streaming): `csv.reader` 19.4s,
+  `bytes.split` 15.3s, both ~12MB peak RSS
+- Approach: iterative. Start brute force with stdlib only, then optimize stage by stage
+  (e.g. read-all-into-RAM → generator streaming → ...), benchmarking time + peak RAM at every stage.
+  Each approach stays selectable via a CLI strategy option; default = the best one
+- Final strategies: `streaming` (generator, stdlib csv), `parallel` (byte-offset chunks,
+  multiprocessing, merge), plus one library-based strategy used as a benchmark reference.
+  No `inmemory` strategy in final code (too wasteful); dispatch via plain dict, no class hierarchy
+- Library strategy: Polars only (optional dependency, imported inside the strategy, clear error if missing)
+- In-memory approach is NOT implemented at all: README explains why (estimated 3–12GB RAM)
+- Deliverables: code, how to run, solution write-up (README), output CSVs from the real run
+- Numeric contract: counts as `int`, spend as integer cents (Polars: `pl.Decimal(scale=2)`), never float sums.
+  Rank on exact CTR/CPA, tie-break `campaign_id` ascending. Output: spend 2dp, CTR 4dp, CPA 2dp,
+  `ROUND_HALF_UP` via `Decimal` (matches the spec's sample format; README explains why many CTRs print `0.0275`).
+  CPA null (total conversions = 0) = empty CSV cell, excluded from top CPA, still eligible for top CTR.
+  Must be handled and tested even though the real dataset never hits it (solution may run on other datasets)
+- Parsing: each side keeps its NATIVE parser: stdlib (`int()`, our integer-cents spend parser) shared by
+  `streaming`/`parallel`, and Polars' own casts. They may diverge on edge inputs (`" 12"`, `"+5"`, `"1_000"`,
+  Unicode digits, spend `5.555`). Candidate wants to observe the real differences by running tests first,
+  then pin the observed behavior in a "divergence" test and document it in a README table
+- Malformed-input policy (intended for all strategies; cross-strategy equality enforced only on "agreed" fixtures,
+  stdlib-vs-Polars edge cases live in the divergence test):
+  - Header: read with `utf-8-sig` (strip BOM), map columns by name, missing required column = fail fast, exit ≠ 0
+  - Bad row (wrong column count, unparsable/empty/negative number, empty `campaign_id`, spend with >2 decimals):
+    skip it, count it, print total skipped + first few examples with line numbers to stderr.
+    `--strict` flag: fail on the first bad row instead
+  - `date` is NOT validated: it takes no part in any computation, so rejecting rows over it would drop valid metrics
+  - Logical constraints (clicks > impressions, conversions > clicks) are NOT enforced: they are business rules the
+    spec never states; inventing them risks discarding legitimate data. README states both choices
+  - Campaign with total impressions = 0: CTR null (empty cell), excluded from top CTR (mirrors CPA null)
+  - Empty file / header only: write both CSVs with header only, exit 0
+  - Polars: read numeric columns as strings, cast with `strict=False`, filter nulls so skip counts match stdlib
+- CLI: `python aggregator.py --input F --output DIR [--strategy parallel|streaming|polars] [--workers N] [--strict]`
+  - `argparse`; entry point `aggregator.py` at repo root so the spec's sample command runs verbatim
+  - Default strategy fixed to `parallel` (stdlib, runs right after clone, deterministic). Not auto-picking
+    `polars` when installed: environment-dependent behavior is hard to debug. Polars is opt-in for comparison
+  - `--workers` defaults to `os.cpu_count()`, only used by `parallel`
+  - Output dir auto-created, files overwritten; no atomic write (rerun is the recovery)
+  - Exit codes: 0 success (even with skipped rows), 1 data/IO error (missing file, missing column,
+    `--strict` hit), 2 bad arguments (argparse). One-line stderr message, no traceback
+  - Final summary to stderr: rows processed, rows skipped, elapsed time, output paths. No progress bar
+- `parallel` strategy:
+  - Split (file size − header) into N equal byte ranges; a chunk owns every line whose first byte is in
+    `[start, end)`. Worker seeks to `start`, drops the partial line unless `start` follows `\n`, reads until a
+    line starts at ≥ `end`. Tested by splitting a small file for every N in 1..rows+2 and comparing to `streaming`
+  - Worker opens binary, yields decoded lines of its range into the SAME `csv.reader` + parse/aggregate code
+    as `streaming`; `parallel` only adds chunking, pool, merge
+  - Chunks = workers (data is uniform, no finer load balancing)
+  - Worker returns (aggregate, line count, errors with local line numbers); main converts to global line numbers
+    so error messages match `streaming`
+  - `--strict`: worker raises, pool propagates. Reports the first error *detected*, not necessarily the lowest line
+  - Known limit: quoted fields containing newlines break byte splitting. Not handled (schema never has them);
+    `ponytail:` comment + README point to `--strategy streaming` for such input
+  - No small-file threshold; `if __name__ == "__main__"` guard required (macOS `spawn`)
+- Layout: `aggregator.py` (CLI) · `ad_aggregator/core.py` (pure: parse/validate, aggregate, merge, metrics,
+  ranking, CSV write) · `ad_aggregator/strategies.py` (streaming, parallel, polars + `STRATEGIES` dict) ·
+  `tests/test_core.py`, `tests/test_strategies.py`, `tests/test_cli.py` · `results/` and `benchmarks/` committed
+- Python ≥ 3.11 (local 3.11.9; Docker `python:3.11-slim`). Core has zero deps; `requirements-dev.txt` = pytest, polars.
+  No pyproject/packaging/uv, no ruff, no mypy, no pre-commit, no GitHub Actions. Type hints yes
+- Tests:
+  - `test_core.py`: row parsing (parametrized), `ROUND_HALF_UP` at boundaries vs `round()`, null CTR/CPA rendering
+    and exclusion, tie-break, < 10 campaigns, ranking by exact value when rounded values tie (the `0.0275` case)
+  - Golden fixture `tests/fixtures/small.csv` (~15–20 rows) with hand-computed expected CSVs, byte-for-byte compare
+  - `test_strategies.py`: equality of results + skip counts on agreed fixtures (clean, malformed, CRLF, LF, BOM,
+    no trailing newline, empty, header-only); `parallel` for every N in 1..rows+2 == `streaming`; `--strict` in all
+    strategies with matching line numbers; divergence test for stdlib vs Polars; Polars via `pytest.importorskip`
+  - `test_cli.py`: subprocess; exit codes 0/1/2, missing file, missing column (one line, no traceback), output dir
+  - Real-data regression: skip if `data/ad_data.csv` absent; `parallel` output must equal committed `results/`
+  - Workflow: full TDD (red-green-refactor via `/tdd`) for everything, incl. Polars strategy and CLI.
+    Only exception by nature: the divergence test. Observe stdlib vs Polars behavior first in a scratch spike,
+    then pin it as a characterization test (it passes on first run; that is expected)
+- Benchmarking (`scripts/benchmark.py`, `psutil` in dev deps only):
+  - Runs the CLI as a subprocess, samples summed RSS of the whole process tree every ~50ms (peak total RSS)
+    + wall time. Why: `ru_maxrss`/`/usr/bin/time -l` report the largest single child, not concurrent total
+  - Known limits (state in README): can miss spikes < 50ms; summed RSS double-counts shared interpreter pages
+  - 1 warm-up run, then median of 3 (warm page cache). No cold-cache runs (needs `sudo purge`), say so
+  - `parallel` also measured at `--workers` 1, 2, 4, 8, 10 (scaling curve)
+  - Log records CPU, cores, RAM, OS, Python + Polars versions, disk type
+  - Output `benchmarks/<YYYY-MM-DD>-<stage>.md`, committed; README summarizes final table, links stage logs
+  - Main code only prints elapsed time; no memory measurement inside the solution
+  - Native benchmarks only; Docker (VM on macOS) only proves it runs
+- Docker (done LAST, after the solution runs locally): `python:3.11-slim`, copies only `aggregator.py` +
+  `ad_aggregator/`, stdlib runtime only (no polars/pytest/psutil), `ENTRYPOINT ["python", "aggregator.py"]`.
+  Data mounted read-only (`-v data:/data:ro`), results mounted. `.dockerignore` excludes `data/` (else 1GB build
+  context), `.git`, `tests/`, `results/`, `benchmarks/`. No `USER`; README suggests `--user "$(id -u):$(id -g)"`.
+  README notes `os.cpu_count()` ignores `--cpus` limits, so pass `--workers` explicitly in limited containers
 
-## Open questions (still to decide)
+- Stage plan (tests green before moving on):
+  1. `requirements-dev.txt`, golden fixture + hand-computed expected CSVs
+  2. `core.py` (TDD): parse, aggregate, merge, metrics, rounding, ranking, CSV write
+  3. `streaming` + `aggregator.py` CLI (TDD); first real-file run produces `results/`
+  4. `scripts/benchmark.py`; benchmark `streaming`
+  5. `parallel` (TDD chunk boundaries), made default; cross-strategy tests; benchmark + workers scaling
+  6. stdlib-vs-Polars divergence spike, `polars` strategy (TDD), characterization test; benchmark Polars
+  7. README, Dockerfile, `.dockerignore`, Docker smoke run
+  8. Regenerate `PROMPTS.md`, full `pytest`
+- README (English): summary + top-10 tables (explain the `0.0275` rows, show 6-decimal CTR); quick start;
+  usage + exit codes; design decisions (streaming, why no in-memory, parallel + multiline-field limit,
+  numeric contract, malformed-row policy incl. no date/logic validation); benchmarks (stages, scaling, machine,
+  method + limits); stdlib vs Polars parsing differences; testing; Docker; libraries; known limitations; AI usage
+- Commits: straight to `main`, Conventional Commits stating what changed and its effect; test + code in the same
+  commit per green step so every commit passes. Commit only when the candidate asks
 
-Language; numeric semantics (rounding of CTR/CPA/spend, tie-breaking in top 10, null CPA rendering);
-malformed-row policy; how to measure time/peak memory; test plan; Dockerfile.
+## Open questions
+
+None. All design branches resolved; next step is stage 1.
 
 ## PROMPTS.md
 
