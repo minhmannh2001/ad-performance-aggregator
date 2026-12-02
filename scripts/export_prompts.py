@@ -1,22 +1,18 @@
 #!/usr/bin/env python3
-"""Export the prompts typed into Claude Code sessions to PROMPTS.md, verbatim.
+"""Export the prompts typed into Claude Code sessions in this repo to PROMPTS.md, verbatim.
 
-Reads Claude Code transcripts (~/.claude/projects/<project-dir>/*.jsonl) and keeps
-only messages the user typed: tool results and injected context are dropped.
+Reads this repo's Claude Code transcripts (~/.claude/projects/<repo-dir>/*.jsonl) and
+keeps only messages the user typed: tool results and injected context are dropped.
 
-Usage: scripts/export_prompts.py PROJECT_DIR [PROJECT_DIR ...] > PROMPTS.md
+Usage: scripts/export_prompts.py > PROMPTS.md
 """
 import json
 import re
-import sys
 from pathlib import Path
 
-TRANSCRIPTS = Path.home() / ".claude" / "projects"
+REPO_ROOT = Path(__file__).resolve().parent.parent
+TRANSCRIPT_DIR = Path.home() / ".claude" / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(REPO_ROOT))
 COMMAND = re.compile(r"<command-name>(.*?)</command-name>.*?<command-args>(.*?)</command-args>", re.S)
-
-
-def transcript_dir(project_dir):
-    return TRANSCRIPTS / re.sub(r"[^A-Za-z0-9]", "-", str(Path(project_dir).resolve()))
 
 
 def typed_text(entry):
@@ -36,25 +32,22 @@ def typed_text(entry):
     return content.strip() or None
 
 
-def sessions(project_dirs):
-    for project_dir in project_dirs:
-        for path in transcript_dir(project_dir).glob("*.jsonl"):
-            with path.open(encoding="utf-8") as lines:
-                entries = [json.loads(line) for line in lines if line.strip()]
-            prompts = [(e["timestamp"], text) for e in entries if (text := typed_text(e))]
-            if prompts:
-                yield project_dir, prompts
+def sessions():
+    for path in TRANSCRIPT_DIR.glob("*.jsonl"):
+        with path.open(encoding="utf-8") as lines:
+            entries = [json.loads(line) for line in lines if line.strip()]
+        prompts = [(e["timestamp"], text) for e in entries if (text := typed_text(e))]
+        if prompts:
+            yield prompts
 
 
-def main(project_dirs):
+def main():
     print("# PROMPTS\n\nRaw prompts typed into Claude Code, unedited, in chronological order.\n")
-    for project_dir, prompts in sorted(sessions(project_dirs), key=lambda s: s[1][0][0]):
-        print(f"## Session started {prompts[0][0]} in `{Path(project_dir).name}`\n")
+    for prompts in sorted(sessions(), key=lambda s: s[0][0]):
+        print(f"## Session started {prompts[0][0]}\n")
         for timestamp, text in prompts:
             print(f"### {timestamp}\n\n````text\n{text}\n````\n")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit(__doc__)
-    main(sys.argv[1:])
+    main()

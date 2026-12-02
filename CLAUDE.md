@@ -34,8 +34,7 @@ malformed-row policy; how to measure time/peak memory; test plan; Dockerfile.
 The challenge asks for raw, unedited prompts. Regenerate before each submission commit:
 
 ```bash
-scripts/export_prompts.py ../recruitment . > PROMPTS.md
+scripts/export_prompts.py > PROMPTS.md
 ```
 
-`../recruitment` holds the first session (setup, data profiling, repo creation).
-Never hand-edit PROMPTS.md.
+Exports only sessions run in this repo. Never hand-edit PROMPTS.md.
