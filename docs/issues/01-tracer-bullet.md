@@ -12,14 +12,14 @@ because they are the oracle and must not be produced and checked by the same aut
 
 ## Acceptance criteria
 
-- [ ] The spec's sample command shape runs with only the Python standard library
-- [ ] Output directory is created if missing; existing files are overwritten
-- [ ] Spend is summed as integer cents, counts as ints (see [CLAUDE.md](../../CLAUDE.md) "Numeric contract")
-- [ ] Ranking uses unrounded values; a fixture case where rounded values tie is ordered correctly
-- [ ] Output column order and decimal places match the spec sample; half-up rounding proven at a boundary
-- [ ] Fewer than 10 campaigns outputs all of them
-- [ ] Golden fixture outputs match the hand-computed expected CSVs byte for byte; candidate approved them
-- [ ] Test suite runs with one command; dev requirements listed
+- [x] The spec's sample command shape runs with only the Python standard library
+- [x] Output directory is created if missing; existing files are overwritten
+- [x] Spend is summed as integer cents, counts as ints (see [CLAUDE.md](../../CLAUDE.md) "Numeric contract")
+- [x] Ranking uses unrounded values; a fixture case where rounded values tie is ordered correctly
+- [x] Output column order and decimal places match the spec sample; half-up rounding proven at a boundary
+- [x] Fewer than 10 campaigns outputs all of them
+- [x] Golden fixture outputs match the hand-computed expected CSVs byte for byte; candidate approved them
+- [x] Test suite runs with one command; dev requirements listed
 
 ## Blocked by
 

@@ -1,0 +1,14 @@
+"""Ways of reading the input CSV and feeding its rows to the aggregation core."""
+
+import csv
+from pathlib import Path
+
+from ad_aggregator.core import CampaignTotals, aggregate
+
+
+def streaming(path: Path) -> dict[str, CampaignTotals]:
+    """Single process, one row at a time: memory stays constant whatever the file size."""
+    with open(path, newline="", encoding="utf-8") as file:
+        rows = csv.reader(file)
+        next(rows)
+        return aggregate(rows)
