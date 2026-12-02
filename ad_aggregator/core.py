@@ -7,7 +7,10 @@ import csv
 from collections.abc import Iterable
 from dataclasses import dataclass
 from fractions import Fraction
+from operator import itemgetter
 from pathlib import Path
+
+INPUT_COLUMNS = ("campaign_id", "impressions", "clicks", "spend", "conversions")
 
 REPORT_HEADER = [
     "campaign_id",
@@ -18,6 +21,10 @@ REPORT_HEADER = [
     "CTR",
     "CPA",
 ]
+
+
+class InputError(Exception):
+    """The input cannot be processed as an ad-performance CSV."""
 
 
 @dataclass(slots=True)
@@ -49,9 +56,19 @@ def parse_cents(text: str) -> int:
     return int(whole) * 100 + int(fraction.ljust(2, "0"))
 
 
-def aggregate(rows: Iterable[list[str]]) -> dict[str, CampaignTotals]:
+def aggregate(header: list[str] | None, rows: Iterable[list[str]]) -> dict[str, CampaignTotals]:
+    """Sum rows per campaign. Columns are found by name in header; extra columns are ignored.
+
+    header is None for a completely empty file, which yields no campaigns.
+    """
+    if header is None:
+        return {}
+    missing = [name for name in INPUT_COLUMNS if name not in header]
+    if missing:
+        raise InputError(f"missing required column: {', '.join(missing)}")
+    pick = itemgetter(*(header.index(name) for name in INPUT_COLUMNS))
     totals: dict[str, CampaignTotals] = {}
-    for campaign_id, _date, impressions, clicks, spend, conversions in rows:
+    for campaign_id, impressions, clicks, spend, conversions in map(pick, rows):
         campaign = totals.get(campaign_id)
         if campaign is None:
             campaign = totals[campaign_id] = CampaignTotals(campaign_id)

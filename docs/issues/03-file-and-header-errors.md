@@ -11,12 +11,12 @@ BOM and CRLF/LF are transparent; empty and header-only files produce header-only
 
 ## Acceptance criteria
 
-- [ ] Missing file and missing column: one stderr line, no traceback, exit code 1
-- [ ] Bad arguments: exit code 2
-- [ ] Reordered columns produce identical results
-- [ ] BOM, CRLF and LF inputs produce identical results
-- [ ] Empty and header-only files: both outputs contain only the header, exit code 0
-- [ ] CLI behavior verified by running it as a subprocess
+- [x] Missing file and missing column: one stderr line, no traceback, exit code 1
+- [x] Bad arguments: exit code 2
+- [x] Reordered columns produce identical results
+- [x] BOM, CRLF and LF inputs produce identical results
+- [x] Empty and header-only files: both outputs contain only the header, exit code 0
+- [x] CLI behavior verified by running it as a subprocess
 
 ## Blocked by
 

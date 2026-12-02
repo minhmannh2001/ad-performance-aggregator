@@ -27,7 +27,7 @@ def test_format_rounds_half_up(value, places, expected):
 
 
 def test_fewer_than_ten_campaigns_are_all_returned():
-    totals = aggregate([
+    totals = aggregate(["campaign_id", "date", "impressions", "clicks", "spend", "conversions"], [
         ["CMP001", "2025-01-01", "100", "5", "1.00", "1"],
         ["CMP002", "2025-01-01", "100", "3", "2.00", "1"],
     ])
