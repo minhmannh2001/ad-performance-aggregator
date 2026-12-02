@@ -94,7 +94,9 @@ Facts measured on the real file:
     no trailing newline, empty, header-only); `parallel` for every N in 1..rows+2 == `streaming`; `--strict` in all
     strategies with matching line numbers; divergence test for stdlib vs Polars; Polars via `pytest.importorskip`
   - `test_cli.py`: subprocess; exit codes 0/1/2, missing file, missing column (one line, no traceback), output dir
-  - Real-data regression: skip if `data/ad_data.csv` absent; `parallel` output must equal committed `results/`
+  - Real-data regression: skip if `data/ad_data.csv` absent; `parallel` output must equal committed `results/`.
+    Marked `real_data` and deselected by default (`addopts` in `pytest.ini`) so TDD loops stay fast;
+    run with `pytest -m real_data` (README + final check list it)
   - Workflow: full TDD (red-green-refactor via `/tdd`) for everything, incl. Polars strategy and CLI.
     Only exception by nature: the divergence test. Observe stdlib vs Polars behavior first in a scratch spike,
     then pin it as a characterization test (it passes on first run; that is expected)

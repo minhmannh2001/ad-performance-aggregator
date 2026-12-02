@@ -9,9 +9,9 @@ test that re-runs the real file and compares against the committed results, skip
 
 ## Acceptance criteria
 
-- [ ] Result files for the real dataset committed
-- [ ] Regression test passes with the dataset present and is skipped (not failed) without it
-- [ ] Results inspected against an independent computation before committing
+- [x] Result files for the real dataset committed
+- [x] Regression test passes with the dataset present and is skipped (not failed) without it
+- [x] Results inspected against an independent computation before committing
 
 ## Blocked by
 
