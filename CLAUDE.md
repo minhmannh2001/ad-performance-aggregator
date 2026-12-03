@@ -47,6 +47,15 @@ Facts measured on the real file:
   `streaming`/`parallel`, and Polars' own casts. They may diverge on edge inputs (`" 12"`, `"+5"`, `"1_000"`,
   Unicode digits, spend `5.555`). Candidate wants to observe the real differences by running tests first,
   then pin the observed behavior in a "divergence" test and document it in a README table
+  - Spike result (issue #9, 2026-12-03, Polars 1.42.1, read as Utf8 + `cast(strict=False)`):
+    - Policy violations by raw Polars casts: accepts negatives (`-3`, `-0.50`) and ROUNDS spend `5.555` to 556 cents.
+      Decision: the Polars strategy enforces the policy itself (reject negatives; reject spend with >2 decimals
+      by checking the raw string before casting). "Native parser" applies to syntax only, never to the policy
+    - Syntax leniency differences (kept, pinned by the characterization test, README table): stdlib accepts
+      surrounding spaces, `1_000`, Unicode digits; Polars rejects them. Polars accepts spend `5.`, `.5`, `1e2`;
+      stdlib rejects them
+    - stdlib inconsistency found: spend `" 5.50"` accepted but `"5.50 "` rejected. Decision: `parse_cents`
+      strips surrounding whitespace (consistent with `int()` for counts); first TDD step of issue #10
 - Malformed-input policy (intended for all strategies; cross-strategy equality enforced only on "agreed" fixtures,
   stdlib-vs-Polars edge cases live in the divergence test):
   - Header: read with `utf-8-sig` (strip BOM), map columns by name, missing required column = fail fast, exit ≠ 0

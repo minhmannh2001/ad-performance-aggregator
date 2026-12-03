@@ -10,6 +10,8 @@ the differences observed in #9. Benchmark it and commit the log.
 
 ## Acceptance criteria
 
+- [ ] stdlib `parse_cents` accepts surrounding whitespace on both sides (fixes `" 5.50"` ok / `"5.50 "` rejected)
+- [ ] Polars enforces the malformed-row policy itself: negatives and spend with >2 decimals are skipped, not cast
 - [ ] Selecting Polars without it installed: one-line install hint, exit code 1
 - [ ] Agrees with the stdlib strategies on all agreed fixtures and on the real dataset
 - [ ] Characterization test pins the reviewed stdlib-vs-Polars differences

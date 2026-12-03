@@ -10,8 +10,8 @@ differences before they are pinned.
 
 ## Acceptance criteria
 
-- [ ] Covers at least leading/trailing spaces, leading `+`, underscores, non-ASCII digits, spend with >2 decimals
-- [ ] Observed behavior per parser shown to and reviewed by the candidate
+- [x] Covers at least leading/trailing spaces, leading `+`, underscores, non-ASCII digits, spend with >2 decimals
+- [x] Observed behavior per parser shown to and reviewed by the candidate
 
 ## Blocked by
 
