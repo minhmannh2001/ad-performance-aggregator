@@ -10,8 +10,8 @@ wall time as the median of 3 warm runs after one warm-up, plus machine and versi
 
 ## Acceptance criteria
 
-- [ ] Peak memory is the summed RSS across all processes, sampled at ~50ms
-- [ ] Log records CPU, cores, RAM, OS, Python version, disk type, method and its limits
+- [x] Peak memory is the summed RSS across all processes, sampled at ~50ms
+- [x] Log records CPU, cores, RAM, OS, Python version, disk type, method and its limits
 - [ ] Streaming benchmark log committed
 
 ## Blocked by
