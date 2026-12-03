@@ -112,6 +112,9 @@ Facts measured on the real file:
     no trailing newline, empty, header-only); `parallel` for every N in 1..rows+2 == `streaming`; `--strict` in all
     strategies with matching line numbers; divergence test for stdlib vs Polars; Polars via `pytest.importorskip`
   - `test_cli.py`: subprocess; exit codes 0/1/2, missing file, missing column (one line, no traceback), output dir
+  - `test_docker.py`: marked `docker`, deselected by default; run with `pytest -m docker` (daemon needed). Golden run
+    with `--user` ownership check, no Polars in image, build context listed via a `COPY . /ctx` probe (BuildKit
+    transfers context incrementally, so its size line is unreliable); real-data run marked `docker` + `real_data`
   - Real-data regression: skip if `data/ad_data.csv` absent; `parallel` output must equal committed `results/`.
     Marked `real_data` and deselected by default (`addopts` in `pytest.ini`) so TDD loops stay fast;
     run with `pytest -m real_data` (README + final check list it)

@@ -1,0 +1,7 @@
+data/
+.git/
+tests/
+results/
+benchmarks/
+**/__pycache__/
+.pytest_cache/
