@@ -56,6 +56,12 @@ Facts measured on the real file:
       stdlib rejects them
     - stdlib inconsistency found: spend `" 5.50"` accepted but `"5.50 "` rejected. Decision: `parse_cents`
       strips surrounding whitespace (consistent with `int()` for counts); first TDD step of issue #10
+  - Polars strategy (issue #10): reports the same rows/skipped/line numbers as stdlib (row index + 2; blank and
+    short lines become null rows), but a generic reason "rejected by Polars parsing". A row with MORE fields
+    than the header fails the whole Polars run (`InputError`, hint to use `--strategy streaming`) instead of
+    being skipped; this needs projection pushdown OFF, otherwise Polars silently ignores unparsed trailing fields.
+    One `group_by(campaign_id, valid)` pass: `collect_all` over 3 queries re-scanned the file 3× (6.1s → 4.1s).
+    Remaining gap to Polars' typed reader (~0.5s, no validation) is the cost of string reads + policy checks
 - Malformed-input policy (intended for all strategies; cross-strategy equality enforced only on "agreed" fixtures,
   stdlib-vs-Polars edge cases live in the divergence test):
   - Header: read with `utf-8-sig` (strip BOM), map columns by name, missing required column = fail fast, exit ≠ 0

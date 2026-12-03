@@ -7,7 +7,7 @@ from ad_aggregator.core import aggregate, format_half_up, parse_cents, top_by_cp
 
 @pytest.mark.parametrize(
     ("text", "cents"),
-    [("10", 1000), ("10.5", 1050), ("10.50", 1050), ("0.07", 7), ("1394.62", 139462)],
+    [("10", 1000), ("10.5", 1050), ("10.50", 1050), ("0.07", 7), ("1394.62", 139462), (" 5.50", 550), ("5.50 ", 550)],
 )
 def test_parse_cents_is_exact(text, cents):
     assert parse_cents(text) == cents

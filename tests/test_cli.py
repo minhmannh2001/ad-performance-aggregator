@@ -276,3 +276,12 @@ def test_invalid_strategy_options_exit_with_code_2(tmp_path, options):
         main(["--input", str(FIXTURES / "small.csv"), "--output", str(tmp_path), *options])
 
     assert exit_info.value.code == 2
+
+
+def test_polars_strategy_without_polars_installed_gives_install_hint(tmp_path, capsys, monkeypatch):
+    monkeypatch.setitem(sys.modules, "polars", None)  # makes `import polars` fail
+
+    assert main(["--input", str(FIXTURES / "small.csv"), "--output", str(tmp_path), "--strategy", "polars"]) == 1
+    assert capsys.readouterr().err.splitlines() == [
+        "error: --strategy polars needs Polars: pip install -r requirements-dev.txt"
+    ]

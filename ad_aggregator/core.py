@@ -76,10 +76,11 @@ class Aggregation:
 
 def parse_cents(text: str) -> int:
     """Parse a non-negative amount with at most 2 decimals into integer cents, without going through float.
+    Surrounding whitespace is ignored, as int() does for the count columns.
 
     Raises ValueError for anything else (e.g. '1.234', '-0.50', '5.', 'ten').
     """
-    whole, dot, fraction = text.partition(".")
+    whole, dot, fraction = text.strip().partition(".")
     if "-" in whole or (dot and not (len(fraction) in (1, 2) and fraction.isdecimal())):
         raise ValueError(f"invalid amount: {text!r}")
     return int(whole) * 100 + int(fraction.ljust(2, "0"))
@@ -102,6 +103,13 @@ def _parse_spend(text: str) -> int:
         raise ValueError(f"invalid spend: {text!r}") from None
 
 
+def check_columns(header: list[str]) -> None:
+    """Raise InputError naming every required column missing from header."""
+    missing = [name for name in INPUT_COLUMNS if name not in header]
+    if missing:
+        raise InputError(f"missing required column: {', '.join(missing)}")
+
+
 def aggregate(
     header: list[str] | None, rows: Iterable[list[str]], strict: bool = False, first_line: int = 2
 ) -> Aggregation:
@@ -116,9 +124,7 @@ def aggregate(
     result = Aggregation()
     if header is None:
         return result
-    missing = [name for name in INPUT_COLUMNS if name not in header]
-    if missing:
-        raise InputError(f"missing required column: {', '.join(missing)}")
+    check_columns(header)
     width = len(header)
     pick = itemgetter(*(header.index(name) for name in INPUT_COLUMNS))
     totals = result.totals

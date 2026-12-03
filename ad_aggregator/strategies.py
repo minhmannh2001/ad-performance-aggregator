@@ -5,7 +5,16 @@ from collections.abc import Iterator
 from multiprocessing import Pool
 from pathlib import Path
 
-from ad_aggregator.core import Aggregation, MalformedRowError, aggregate, merge
+from ad_aggregator.core import (
+    MAX_SKIP_EXAMPLES,
+    Aggregation,
+    CampaignTotals,
+    InputError,
+    MalformedRowError,
+    aggregate,
+    check_columns,
+    merge,
+)
 
 
 def streaming(path: Path, strict: bool, workers: int = 1) -> Aggregation:
@@ -75,4 +84,61 @@ def parallel(path: Path, strict: bool, workers: int) -> Aggregation:
     return merge(parts)
 
 
-STRATEGIES = {"streaming": streaming, "parallel": parallel}
+def polars(path: Path, strict: bool, workers: int = 1) -> Aggregation:
+    """Polars lazy query (columnar, multi-threaded): a library reference point. workers is ignored.
+
+    Values are parsed by Polars' own casts, so syntax leniency differs from the stdlib parser (see the README).
+    The malformed-row policy itself is enforced here: negatives and spend with more than 2 decimals are rejected
+    instead of being cast (Polars would accept -3 and round 5.555 to 5.56).
+    """
+    try:
+        import polars as pl
+    except ImportError:
+        raise InputError("--strategy polars needs Polars: pip install -r requirements-dev.txt") from None
+
+    header, _ = byte_ranges(path, 1)
+    if header is None:
+        return Aggregation()
+    check_columns(header)
+    counts = {name: pl.col(name).cast(pl.Int64, strict=False) for name in ("impressions", "clicks", "conversions")}
+    spend = pl.col("spend").cast(pl.Decimal(20, 2), strict=False)
+    valid = (
+        (pl.col("campaign_id").fill_null("") != "")
+        & pl.all_horizontal([value.is_not_null() & (value >= 0) for value in counts.values()])
+        & spend.is_not_null()
+        & (spend >= 0)
+        & ~pl.col("spend").str.contains(r"\.\d{3,}")
+    ).fill_null(False)
+    rows = pl.scan_csv(path, infer_schema=False).with_row_index("line", offset=2)
+    # One pass over the file: per (campaign, valid) group, the sums plus the group's size and first bad lines.
+    query = rows.group_by("campaign_id", valid.alias("valid")).agg(
+        *(value.sum() for value in counts.values()),
+        (spend.sum() * 100).cast(pl.Int64).alias("spend_cents"),
+        pl.len().alias("rows"),
+        pl.col("line").head(MAX_SKIP_EXAMPLES).alias("lines"),
+    )
+    try:
+        # Projection pushdown off: otherwise Polars skips parsing unused trailing fields and silently accepts
+        # rows with more fields than the header.
+        groups = query.collect(optimizations=pl.QueryOptFlags(projection_pushdown=False))
+    except pl.exceptions.ComputeError as error:  # e.g. a row with more fields than the header
+        raise InputError(f"Polars cannot read this file ({str(error).splitlines()[0]}); "
+                         "use --strategy streaming to skip such rows") from None
+    result = Aggregation()
+    bad_lines: list[int] = []
+    for group in groups.iter_rows(named=True):
+        result.rows += group["rows"]
+        if group["valid"]:
+            result.totals[group["campaign_id"]] = CampaignTotals(
+                group["campaign_id"], group["impressions"], group["clicks"], group["spend_cents"], group["conversions"]
+            )
+        else:
+            result.skipped += group["rows"]
+            bad_lines.extend(group["lines"])
+    result.skip_examples = [(line, "rejected by Polars parsing") for line in sorted(bad_lines)[:MAX_SKIP_EXAMPLES]]
+    if strict and result.skip_examples:
+        raise MalformedRowError(*result.skip_examples[0])
+    return result
+
+
+STRATEGIES = {"streaming": streaming, "parallel": parallel, "polars": polars}
