@@ -16,7 +16,7 @@ the differences observed in #9. Benchmark it and commit the log.
 - [x] Agrees with the stdlib strategies on all agreed fixtures and on the real dataset
 - [x] Characterization test pins the reviewed stdlib-vs-Polars differences
 - [x] Polars tests skipped (not failed) when Polars is absent
-- [ ] Polars benchmark log committed
+- [x] Polars benchmark log committed
 
 ## Blocked by
 
