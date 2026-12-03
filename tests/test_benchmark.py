@@ -31,7 +31,7 @@ def test_writes_markdown_log_with_machine_info_and_one_row_per_case(tmp_path):
 
     assert exit_code == 0
     log = (tmp_path / f"{datetime.date.today():%Y-%m-%d}-demo.md").read_text()
-    for field in ("Commit", "CPU", "Cores", "RAM", "OS", "Python", "Polars", "Disk", "Input"):
+    for field in ("Commit", "CPU", "Cores", "RAM", "OS", "Python", "Polars", "Disk", "Input", "Load before", "Swap before"):
         assert f"| {field} |" in log
     rows = [line for line in log.splitlines() if line.startswith("| `")]
     assert [row.split(" | ")[0] for row in rows] == ["| `(default)`", "| `--strict`"]

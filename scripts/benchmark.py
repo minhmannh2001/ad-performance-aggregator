@@ -105,6 +105,9 @@ def _machine_info(input_path: Path) -> list[tuple[str, str]]:
         ("Polars", _package_version("polars")),
         ("Disk", _disk_kind()),
         ("Input", f"{input_path} ({input_path.stat().st_size / 1e6:,.0f} MB)"),
+        # Background load skews multi-process timings most: record how busy the machine was when measuring began.
+        ("Load before", " / ".join(f"{load:.2f}" for load in os.getloadavg()) + " (1 / 5 / 15 min)"),
+        ("Swap before", f"{psutil.swap_memory().used / MB:,.0f} MB used"),
     ]
 
 
@@ -117,6 +120,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("cases", nargs="*", help="extra CLI arguments per case, after `--`")
     args = parser.parse_args(argv)
 
+    machine = "\n".join(f"| {name} | {value} |" for name, value in _machine_info(args.input))
     rows = []
     with tempfile.TemporaryDirectory() as output:
         for case in args.cases or [""]:
@@ -134,7 +138,6 @@ def main(argv: list[str] | None = None) -> int:
                         f"| {times[0]:.2f}–{times[-1]:.2f} s | {peak / MB:,.0f} MB |")
 
     today = f"{datetime.date.today():%Y-%m-%d}"
-    machine = "\n".join(f"| {name} | {value} |" for name, value in _machine_info(args.input))
     log = f"""# Benchmark: {args.label}
 
 Date: {today}. Each case runs `python aggregator.py --input <input> --output <tmp dir> <case>`.
