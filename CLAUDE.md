@@ -76,15 +76,22 @@ Facts measured on the real file:
   - Campaign with total impressions = 0: CTR null (empty cell), excluded from top CTR (mirrors CPA null)
   - Empty file / header only: write both CSVs with header only, exit 0
   - Polars: read numeric columns as strings, cast with `strict=False`, filter nulls so skip counts match stdlib
-- CLI: `python aggregator.py --input F --output DIR [--strategy parallel|streaming|polars] [--workers N] [--strict]`
+- CLI: `python aggregator.py --input F [--output DIR] [--strategy parallel|streaming|polars] [--workers N] [--strict] [--progress]`
   - `argparse`; entry point `aggregator.py` at repo root so the spec's sample command runs verbatim
   - Default strategy fixed to `parallel` (stdlib, runs right after clone, deterministic). Not auto-picking
     `polars` when installed: environment-dependent behavior is hard to debug. Polars is opt-in for comparison
   - `--workers` defaults to `os.cpu_count()`, only used by `parallel`
+  - `--output` defaults to `results/` in the repo root (next to `aggregator.py`, not the cwd); in Docker that is
+    `/app/results` inside the container, so the documented command still passes `--output`
   - Output dir auto-created, files overwritten; no atomic write (rerun is the recovery)
   - Exit codes: 0 success (even with skipped rows), 1 data/IO error (missing file, missing column,
     `--strict` hit), 2 bad arguments (argparse). One-line stderr message, no traceback
-  - Final summary to stderr: rows processed, rows skipped, elapsed time, output paths. No progress bar
+  - Final summary to stderr: rows processed, rows skipped, elapsed time, output paths
+  - Progress (changed after submission review, 2026-12-03): off by default; the first stderr line says what is
+    running and that `--progress` shows progress. `--progress`: strategies bump a shared `multiprocessing.Value`
+    byte counter (`streaming` every 65,536 lines via `file.buffer.tell()`, `parallel` workers every 1MB of their
+    range, set through the Pool initializer); a CLI thread redraws `progress: N% (x / y MB)` every 0.5s with `\r`.
+    Polars has no progress (one opaque collect): says so. Overhead within run-to-run noise on the real file
 - `parallel` strategy:
   - Split (file size − header) into N equal byte ranges; a chunk owns every line whose first byte is in
     `[start, end)`. Worker seeks to `start`, drops the partial line unless `start` follows `\n`, reads until a
@@ -176,3 +183,11 @@ scripts/export_prompts.py > PROMPTS.md
 ```
 
 Exports only sessions run in this repo. Never hand-edit PROMPTS.md.
+
+Each prompt is followed by a summary of the assistant's text replies in that turn (decided 2026-12-03).
+Summaries are written by Claude Code itself in a session of this repo (no API key, no external call) into
+`scripts/prompt_summaries.json` (committed, prompt timestamp -> 1-3 English sentences); the script only renders
+them. Before regenerating: `scripts/export_prompts.py --pending` lists finished turns lacking a summary; add them.
+The newest turn (across all sessions) is marked in progress.
+Sessions run in this directory but unrelated to the challenge go in `EXCLUDED_SESSIONS` in the script (session
+id + reason): the repo is public, so never export unrelated work context. Check new sessions before exporting

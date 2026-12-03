@@ -53,7 +53,7 @@ def test_image_has_no_dev_dependencies_so_polars_gives_the_install_hint(build_lo
     run = docker_run(tmp_path, tmp_path, "--input", "/data/small.csv", "--output", "/results", "--strategy", "polars")
 
     assert run.returncode == 1
-    assert run.stderr.strip() == "error: --strategy polars needs Polars: pip install -r requirements-dev.txt"
+    assert run.stderr.splitlines()[1:] == ["error: --strategy polars needs Polars: pip install -r requirements-dev.txt"]
 
 
 def test_build_context_excludes_the_dataset_and_repo_extras(build_log):

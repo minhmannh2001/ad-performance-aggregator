@@ -67,20 +67,23 @@ pip install -r requirements-dev.txt        # pytest, polars, psutil
 ## Usage
 
 ```
-python aggregator.py --input FILE --output DIR [--strategy parallel|streaming|polars] [--workers N] [--strict]
+python aggregator.py --input FILE [--output DIR] [--strategy parallel|streaming|polars] [--workers N] [--strict] [--progress]
 ```
 
 | Option | Meaning |
 |---|---|
 | `--input` | CSV file with the challenge schema (columns are matched by name, a UTF-8 BOM is accepted) |
-| `--output` | Directory for `top10_ctr.csv` and `top10_cpa.csv`; created if missing, existing files are overwritten |
+| `--output` | Directory for `top10_ctr.csv` and `top10_cpa.csv`; default `results/` in the repository root. Created if missing, existing files are overwritten |
 | `--strategy` | `parallel` (default), `streaming` or `polars`; see [Strategies](#strategies) |
 | `--workers` | Processes for `parallel`; default `os.cpu_count()` |
 | `--strict` | Stop at the first malformed row instead of skipping it |
+| `--progress` | Show the share of the input processed, redrawn on one stderr line (`streaming` and `parallel`; Polars runs as one query and has no progress to report) |
 
-A summary goes to stderr:
+Everything else goes to stderr. Progress is off by default so logs and redirected output stay clean (each
+update redraws the line with `\r`); the first line says so:
 
 ```
+aggregating data/ad_data.csv (parallel, 10 workers); progress is off to keep logs clean, add --progress to show it
 processed 26843544 rows, skipped 0, in 4.91s (parallel, 10 workers)
 wrote results/top10_ctr.csv, results/top10_cpa.csv
 ```
@@ -344,4 +347,23 @@ This solution was built with Claude Code:
 - this README
 
 Every design decision was reviewed and chosen by me, and is recorded in [CLAUDE.md](CLAUDE.md), with the PRD in
-[docs/prd.md](docs/prd.md). The raw prompts are in [PROMPTS.md](PROMPTS.md).
+[docs/prd.md](docs/prd.md). The raw prompts are in [PROMPTS.md](PROMPTS.md), each followed by a short summary of the assistant's
+reply (written by Claude Code from the transcript) so the session can be followed without the full transcript.
+
+### Skills used
+
+Claude Code skills are reusable instruction sets invoked with a slash command. The workflow went from design to
+plan to implementation:
+
+| Skill | What it does | How it was used here | Output in this repo |
+|---|---|---|---|
+| `/grill-me` | Interviews the user one question at a time until every branch of the design is resolved | 13 questions: language, strategies, numeric contract, malformed-row policy, CLI, `parallel` design, layout, benchmarking, tests, Docker, stage plan | The decisions in [CLAUDE.md](CLAUDE.md) |
+| `/to-prd` | Turns the conversation into a product requirements document | Wrote 56 user stories that point to CLAUDE.md instead of copying it | [docs/prd.md](docs/prd.md) |
+| `/to-issues` | Splits a plan into independently doable vertical slices ("tracer bullets") with dependencies | 13 slices, each runnable end to end (CLI to output to test), marked AFK or human-in-the-loop | [docs/issues/](docs/issues) |
+| `/tdd` | Red-green-refactor: one failing test, the minimum code to pass it, repeat; plan approved before coding | Invoked for issues #1 to #12 and used for every code change. #8 (benchmark run), #9 (throwaway spike) and #12 (README) had no code to test-drive. Tests that passed on first run were checked with deliberate mutations | `tests/`, one commit per green step |
+
+Two plugins were also active during development, loaded automatically at session start rather than invoked:
+- **ponytail:** pushes for the simplest working code: stdlib first, no speculative abstractions, and deliberate
+  shortcuts marked with a `ponytail:` comment naming their limit (e.g. the quoted-newline limit in
+  `ad_aggregator/strategies.py`).
+- **caveman:** makes the assistant's chat replies terse. It affects only the conversation, not the code or the docs.

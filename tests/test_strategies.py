@@ -1,3 +1,4 @@
+import multiprocessing
 from pathlib import Path
 
 import pytest
@@ -80,3 +81,19 @@ def test_strict_parallel_reports_the_same_first_error_as_streaming(tmp_path, wor
 
     assert str(streaming_error.value) == "line 4: invalid impressions: 'abc'"
     assert str(parallel_error.value) == str(streaming_error.value)
+
+
+@pytest.mark.parametrize("variant", VARIANTS)
+@pytest.mark.parametrize(
+    "run", [lambda path, progress: streaming(path, False, progress=progress)]
+    + [lambda path, progress, n=n: parallel(path, False, n, progress=progress) for n in (1, 3)],
+    ids=["streaming", "parallel-1", "parallel-3"],
+)
+def test_progress_counter_reaches_the_file_size(tmp_path, variant, run):
+    source = tmp_path / "input.csv"
+    source.write_bytes(VARIANTS[variant])
+    progress = multiprocessing.Value("q", 0)
+
+    run(source, progress)
+
+    assert progress.value == source.stat().st_size

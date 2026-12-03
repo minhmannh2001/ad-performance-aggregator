@@ -44,6 +44,16 @@ def test_creates_missing_output_directory_and_overwrites_old_reports(tmp_path):
         assert_matches_golden(directory)
 
 
+def test_without_output_reports_go_to_results_in_the_repo_root(tmp_path, monkeypatch, capsys):
+    import aggregator
+
+    assert aggregator.DEFAULT_OUTPUT == REPO_ROOT / "results"
+    monkeypatch.setattr(aggregator, "DEFAULT_OUTPUT", tmp_path / "results")  # keep the committed results/ intact
+
+    assert main(["--input", str(FIXTURES / "small.csv")]) == 0
+    assert_matches_golden(tmp_path / "results")
+    assert capsys.readouterr().err.splitlines()[-1].startswith(f"wrote {tmp_path / 'results' / 'top10_ctr.csv'}")
+
 def test_campaign_without_conversions_has_empty_cpa_and_is_left_out_of_cpa_report(tmp_path):
     exit_code, ctr_report, cpa_report = run_on(tmp_path, [
         "CMP001,2025-01-01,1000,50,10.00,0",
@@ -103,14 +113,14 @@ def test_missing_required_column_fails_with_one_line_and_no_traceback(tmp_path):
     )
 
     assert result.returncode == 1
-    assert result.stderr.splitlines() == ["error: missing required column: spend"]
+    assert result.stderr.splitlines()[1:] == ["error: missing required column: spend"]
 
 
 def test_missing_input_file_fails_with_one_line(tmp_path, capsys):
     missing = tmp_path / "nope.csv"
 
     assert main(["--input", str(missing), "--output", str(tmp_path)]) == 1
-    assert capsys.readouterr().err.splitlines() == [f"error: No such file or directory: {missing}"]
+    assert capsys.readouterr().err.splitlines()[1:] == [f"error: No such file or directory: {missing}"]
 
 
 def test_utf8_bom_is_ignored(tmp_path):
@@ -139,9 +149,9 @@ def test_input_without_data_rows_gives_header_only_reports(tmp_path, content):
         assert (tmp_path / name).read_text() == REPORT_HEADER
 
 
-def test_missing_arguments_exit_with_code_2():
+def test_missing_input_argument_exits_with_code_2():
     with pytest.raises(SystemExit) as exit_info:
-        main(["--input", "only-input.csv"])
+        main(["--output", "only-output"])
 
     assert exit_info.value.code == 2
 
@@ -243,7 +253,7 @@ def test_strict_mode_fails_on_first_malformed_row(tmp_path, capsys):
     output = tmp_path / "out"
 
     assert main(["--input", str(source), "--output", str(output), "--strict"]) == 1
-    assert capsys.readouterr().err.splitlines() == ["error: line 3: expected 6 fields, got 2"]
+    assert capsys.readouterr().err.splitlines()[1:] == ["error: line 3: expected 6 fields, got 2"]
     assert not output.exists()
 
 
@@ -282,6 +292,34 @@ def test_polars_strategy_without_polars_installed_gives_install_hint(tmp_path, c
     monkeypatch.setitem(sys.modules, "polars", None)  # makes `import polars` fail
 
     assert main(["--input", str(FIXTURES / "small.csv"), "--output", str(tmp_path), "--strategy", "polars"]) == 1
-    assert capsys.readouterr().err.splitlines() == [
+    assert capsys.readouterr().err.splitlines()[1:] == [
         "error: --strategy polars needs Polars: pip install -r requirements-dev.txt"
     ]
+
+
+def test_without_progress_one_line_says_it_is_running_and_how_to_see_progress(tmp_path, capsys):
+    assert main(["--input", str(FIXTURES / "small.csv"), "--output", str(tmp_path)]) == 0
+
+    first = capsys.readouterr().err.splitlines()[0]
+    assert first.startswith(f"aggregating {FIXTURES / 'small.csv'} (parallel, {os.cpu_count()} workers)")
+    assert "--progress" in first
+
+
+@pytest.mark.parametrize("strategy", ["streaming", "parallel"])
+def test_progress_option_shows_progress_up_to_100_percent(tmp_path, capsys, strategy):
+    assert main(["--input", str(FIXTURES / "small.csv"), "--output", str(tmp_path), "--strategy", strategy,
+                 "--progress"]) == 0
+
+    err = capsys.readouterr().err
+    assert "progress is off" not in err
+    last_update = err.split("\n")[1].split("\r")[-1]  # updates redraw one line with \r
+    assert last_update.startswith("progress: 100%")
+    assert err.splitlines()[-2].startswith("processed 15 rows")
+
+
+def test_progress_option_with_polars_says_progress_is_unavailable(tmp_path, capsys):
+    pytest.importorskip("polars")
+    assert main(["--input", str(FIXTURES / "small.csv"), "--output", str(tmp_path), "--strategy", "polars",
+                 "--progress"]) == 0
+
+    assert "progress is not available for --strategy polars" in capsys.readouterr().err.splitlines()[0]

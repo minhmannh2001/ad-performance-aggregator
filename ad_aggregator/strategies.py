@@ -3,6 +3,7 @@
 import csv
 from collections.abc import Iterator
 from multiprocessing import Pool
+from multiprocessing.sharedctypes import Synchronized
 from pathlib import Path
 
 from ad_aggregator.core import (
@@ -16,11 +17,24 @@ from ad_aggregator.core import (
     merge,
 )
 
+# Progress is an optional shared counter of input bytes processed (multiprocessing.Value("q")), polled by the CLI.
+Progress = Synchronized | None
+PROGRESS_LINES = 65_536  # streaming: lines between counter updates
+PROGRESS_BYTES = 1 << 20  # parallel: bytes between counter updates
 
-def streaming(path: Path, strict: bool, workers: int = 1) -> Aggregation:
+
+def _counted(file, progress: Synchronized) -> Iterator[str]:
+    for count, line in enumerate(file, 1):
+        if count % PROGRESS_LINES == 0:
+            progress.value = file.buffer.tell()
+        yield line
+    progress.value = file.buffer.tell()
+
+
+def streaming(path: Path, strict: bool, workers: int = 1, progress: Progress = None) -> Aggregation:
     """Single process, one row at a time: memory stays constant whatever the file size. workers is ignored."""
     with open(path, newline="", encoding="utf-8-sig") as file:
-        rows = csv.reader(file)
+        rows = csv.reader(file if progress is None else _counted(file, progress))
         return aggregate(next(rows, None), rows, strict)
 
 
@@ -39,11 +53,14 @@ def byte_ranges(path: Path, chunks: int) -> tuple[list[str] | None, list[tuple[i
     return header, list(zip(bounds, bounds[1:]))
 
 
-def read_lines(path: Path, start: int, end: int) -> Iterator[str]:
+def read_lines(path: Path, start: int, end: int, progress: Progress = None) -> Iterator[str]:
     """Yield the decoded lines whose first byte lies in [start, end).
 
     A line that begins before `start` belongs to the previous range and is skipped; the last line may run past `end`.
+    progress, if given, grows by exactly end - start over the whole read.
     """
+    reported = start
+    next_report = start + PROGRESS_BYTES if progress is not None else end
     # ponytail: assumes one record per physical line; a quoted field containing a newline can be split across
     # ranges. The schema never has such fields; use the streaming strategy for input that does.
     with open(path, "rb") as file:
@@ -57,15 +74,30 @@ def read_lines(path: Path, start: int, end: int) -> Iterator[str]:
             if not line:
                 break
             position += len(line)
+            if position >= next_report and progress is not None:
+                with progress.get_lock():
+                    progress.value += min(position, end) - reported
+                reported, next_report = min(position, end), position + PROGRESS_BYTES
             yield line.decode("utf-8")
+    if progress is not None:
+        with progress.get_lock():
+            progress.value += end - reported
+
+
+_worker_progress: Progress = None
+
+
+def _init_worker(progress: Progress) -> None:
+    global _worker_progress
+    _worker_progress = progress
 
 
 def _aggregate_range(task: tuple[Path, list[str], int, int, bool]) -> Aggregation:
     path, header, start, end, strict = task
-    return aggregate(header, csv.reader(read_lines(path, start, end)), strict, first_line=1)
+    return aggregate(header, csv.reader(read_lines(path, start, end, _worker_progress)), strict, first_line=1)
 
 
-def parallel(path: Path, strict: bool, workers: int) -> Aggregation:
+def parallel(path: Path, strict: bool, workers: int, progress: Progress = None) -> Aggregation:
     """Split the file into one byte range per worker, aggregate the ranges in separate processes, merge in order.
 
     Results are consumed in file order, so in strict mode the reported error is the earliest one in the file.
@@ -73,9 +105,11 @@ def parallel(path: Path, strict: bool, workers: int) -> Aggregation:
     header, ranges = byte_ranges(path, workers)
     if header is None:
         return Aggregation()
+    if progress is not None:
+        progress.value = ranges[0][0]  # the header, read here
     tasks = [(path, header, start, end, strict) for start, end in ranges]
     parts: list[Aggregation] = []
-    with Pool(workers) as pool:
+    with Pool(workers, initializer=_init_worker, initargs=(progress,)) as pool:
         try:
             for part in pool.imap(_aggregate_range, tasks):
                 parts.append(part)
@@ -84,8 +118,9 @@ def parallel(path: Path, strict: bool, workers: int) -> Aggregation:
     return merge(parts)
 
 
-def polars(path: Path, strict: bool, workers: int = 1) -> Aggregation:
-    """Polars lazy query (columnar, multi-threaded): a library reference point. workers is ignored.
+def polars(path: Path, strict: bool, workers: int = 1, progress: Progress = None) -> Aggregation:
+    """Polars lazy query (columnar, multi-threaded): a library reference point. workers and progress are ignored:
+    the query runs as one opaque collect, so there is no progress to report.
 
     Values are parsed by Polars' own casts, so syntax leniency differs from the stdlib parser (see the README).
     The malformed-row policy itself is enforced here: negatives and spend with more than 2 decimals are rejected
