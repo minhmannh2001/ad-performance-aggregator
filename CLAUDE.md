@@ -60,8 +60,10 @@ Facts measured on the real file:
     short lines become null rows), but a generic reason "rejected by Polars parsing". A row with MORE fields
     than the header fails the whole Polars run (`InputError`, hint to use `--strategy streaming`) instead of
     being skipped; this needs projection pushdown OFF, otherwise Polars silently ignores unparsed trailing fields.
-    One `group_by(campaign_id, valid)` pass: `collect_all` over 3 queries re-scanned the file 3× (6.1s → 4.1s).
-    Remaining gap to Polars' typed reader (~0.5s, no validation) is the cost of string reads + policy checks
+    Performance: `collect_all` over 3 queries re-scanned the file 3× (6.1s); one `group_by(campaign_id, valid)`
+    pass took 4.1s but ~5GB RAM, because `pl.col("line").head(5)` in the aggregation is not streamable and
+    forced the in-memory engine. Now: streaming engine, sums only (~1.0s, ~1.4GB on the real file); the first
+    bad line numbers come from a second small query (`sort("line").head(5)`) run only when rows were skipped
 - Malformed-input policy (intended for all strategies; cross-strategy equality enforced only on "agreed" fixtures,
   stdlib-vs-Polars edge cases live in the divergence test):
   - Header: read with `utf-8-sig` (strip BOM), map columns by name, missing required column = fail fast, exit ≠ 0

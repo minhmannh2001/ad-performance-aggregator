@@ -109,23 +109,24 @@ def polars(path: Path, strict: bool, workers: int = 1) -> Aggregation:
         & (spend >= 0)
         & ~pl.col("spend").str.contains(r"\.\d{3,}")
     ).fill_null(False)
-    rows = pl.scan_csv(path, infer_schema=False).with_row_index("line", offset=2)
-    # One pass over the file: per (campaign, valid) group, the sums plus the group's size and first bad lines.
-    query = rows.group_by("campaign_id", valid.alias("valid")).agg(
+    rows = pl.scan_csv(path, infer_schema=False).with_row_index("line", offset=2).with_columns(valid=valid)
+
+    def collect(query: pl.LazyFrame) -> pl.DataFrame:
+        # Streaming engine keeps memory bounded. Projection pushdown off: otherwise Polars skips parsing unused
+        # trailing fields and silently accepts rows with more fields than the header.
+        try:
+            return query.collect(engine="streaming", optimizations=pl.QueryOptFlags(projection_pushdown=False))
+        except pl.exceptions.ComputeError as error:  # e.g. a row with more fields than the header
+            raise InputError(f"Polars cannot read this file ({str(error).splitlines()[0]}); "
+                             "use --strategy streaming to skip such rows") from None
+
+    # One pass over the file: per (campaign, valid) group, the sums and the group's size.
+    groups = collect(rows.group_by("campaign_id", "valid").agg(
         *(value.sum() for value in counts.values()),
         (spend.sum() * 100).cast(pl.Int64).alias("spend_cents"),
         pl.len().alias("rows"),
-        pl.col("line").head(MAX_SKIP_EXAMPLES).alias("lines"),
-    )
-    try:
-        # Projection pushdown off: otherwise Polars skips parsing unused trailing fields and silently accepts
-        # rows with more fields than the header.
-        groups = query.collect(optimizations=pl.QueryOptFlags(projection_pushdown=False))
-    except pl.exceptions.ComputeError as error:  # e.g. a row with more fields than the header
-        raise InputError(f"Polars cannot read this file ({str(error).splitlines()[0]}); "
-                         "use --strategy streaming to skip such rows") from None
+    ))
     result = Aggregation()
-    bad_lines: list[int] = []
     for group in groups.iter_rows(named=True):
         result.rows += group["rows"]
         if group["valid"]:
@@ -134,8 +135,9 @@ def polars(path: Path, strict: bool, workers: int = 1) -> Aggregation:
             )
         else:
             result.skipped += group["rows"]
-            bad_lines.extend(group["lines"])
-    result.skip_examples = [(line, "rejected by Polars parsing") for line in sorted(bad_lines)[:MAX_SKIP_EXAMPLES]]
+    if result.skipped:  # second pass only for files with bad rows: their first line numbers
+        bad_lines = collect(rows.filter(~pl.col("valid")).select("line").sort("line").head(MAX_SKIP_EXAMPLES))["line"]
+        result.skip_examples = [(line, "rejected by Polars parsing") for line in bad_lines]
     if strict and result.skip_examples:
         raise MalformedRowError(*result.skip_examples[0])
     return result
