@@ -77,7 +77,8 @@ Facts measured on the real file:
   - Chunks = workers (data is uniform, no finer load balancing)
   - Worker returns (aggregate, line count, errors with local line numbers); main converts to global line numbers
     so error messages match `streaming`
-  - `--strict`: worker raises, pool propagates. Reports the first error *detected*, not necessarily the lowest line
+  - `--strict`: worker raises, pool propagates. Results are consumed with `imap` in chunk order, so the reported
+    error is the earliest in the file, identical to `streaming` (better than the feared "first detected")
   - Known limit: quoted fields containing newlines break byte splitting. Not handled (schema never has them);
     `ponytail:` comment + README point to `--strategy streaming` for such input
   - No small-file threshold; `if __name__ == "__main__"` guard required (macOS `spawn`)

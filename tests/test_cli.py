@@ -1,3 +1,4 @@
+import os
 import re
 import subprocess
 import sys
@@ -255,5 +256,23 @@ def test_summary_goes_to_stderr_and_stdout_stays_empty(tmp_path, capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     summary = captured.err.splitlines()[-2:]
-    assert re.fullmatch(r"processed 9 rows, skipped 7, in \d+\.\d\ds", summary[0])
+    assert re.fullmatch(rf"processed 9 rows, skipped 7, in \d+\.\d\ds \(parallel, {os.cpu_count()} workers\)", summary[0])
     assert summary[1] == f"wrote {output / 'top10_ctr.csv'}, {output / 'top10_cpa.csv'}"
+
+
+@pytest.mark.parametrize(
+    ("options", "description"),
+    [(["--strategy", "streaming"], "streaming"), (["--strategy", "parallel", "--workers", "3"], "parallel, 3 workers")],
+)
+def test_strategy_can_be_chosen(tmp_path, capsys, options, description):
+    assert main(["--input", str(FIXTURES / "small.csv"), "--output", str(tmp_path), *options]) == 0
+    assert_matches_golden(tmp_path)
+    assert capsys.readouterr().err.splitlines()[-2].endswith(f"({description})")
+
+
+@pytest.mark.parametrize("options", [["--workers", "0"], ["--strategy", "nope"]])
+def test_invalid_strategy_options_exit_with_code_2(tmp_path, options):
+    with pytest.raises(SystemExit) as exit_info:
+        main(["--input", str(FIXTURES / "small.csv"), "--output", str(tmp_path), *options])
+
+    assert exit_info.value.code == 2

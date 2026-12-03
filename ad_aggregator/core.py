@@ -29,6 +29,18 @@ class InputError(Exception):
     """The input cannot be processed as an ad-performance CSV."""
 
 
+class MalformedRowError(InputError):
+    """A malformed row met in strict mode."""
+
+    def __init__(self, line: int, reason: str):
+        super().__init__(line, reason)  # keep both in args so the error survives pickling between processes
+        self.line = line
+        self.reason = reason
+
+    def __str__(self) -> str:
+        return f"line {self.line}: {self.reason}"
+
+
 @dataclass(slots=True)
 class CampaignTotals:
     campaign_id: str
@@ -59,7 +71,7 @@ class Aggregation:
     totals: dict[str, CampaignTotals] = field(default_factory=dict)
     rows: int = 0
     skipped: int = 0
-    skip_examples: list[str] = field(default_factory=list)
+    skip_examples: list[tuple[int, str]] = field(default_factory=list)  # (line number, reason)
 
 
 def parse_cents(text: str) -> int:
@@ -90,12 +102,15 @@ def _parse_spend(text: str) -> int:
         raise ValueError(f"invalid spend: {text!r}") from None
 
 
-def aggregate(header: list[str] | None, rows: Iterable[list[str]], strict: bool = False) -> Aggregation:
+def aggregate(
+    header: list[str] | None, rows: Iterable[list[str]], strict: bool = False, first_line: int = 2
+) -> Aggregation:
     """Sum rows per campaign. Columns are found by name in header; extra columns are ignored.
 
-    Malformed rows are skipped and counted; the first few are kept as "line N: reason" examples.
-    With strict, the first malformed row raises InputError instead.
-    Line numbers assume one record per physical line, with the header on line 1.
+    Malformed rows are skipped and counted; the first few are kept as (line number, reason) examples.
+    With strict, the first malformed row raises MalformedRowError instead.
+    first_line is the line number of the first row (2 = right after the header); line numbers assume one record
+    per physical line.
     header is None for a completely empty file, which yields no campaigns.
     """
     result = Aggregation()
@@ -107,8 +122,8 @@ def aggregate(header: list[str] | None, rows: Iterable[list[str]], strict: bool 
     width = len(header)
     pick = itemgetter(*(header.index(name) for name in INPUT_COLUMNS))
     totals = result.totals
-    line = 1  # the header; stays 1 when there are no data rows
-    for line, row in enumerate(rows, start=2):
+    line = first_line - 1  # stays here when there are no rows
+    for line, row in enumerate(rows, start=first_line):
         try:
             if len(row) != width:
                 raise ValueError(f"expected {width} fields, got {len(row)}")
@@ -121,10 +136,10 @@ def aggregate(header: list[str] | None, rows: Iterable[list[str]], strict: bool 
             conversions = _parse_count("conversions", conversions)
         except ValueError as problem:
             if strict:
-                raise InputError(f"line {line}: {problem}") from None
+                raise MalformedRowError(line, str(problem)) from None
             result.skipped += 1
             if len(result.skip_examples) < MAX_SKIP_EXAMPLES:
-                result.skip_examples.append(f"line {line}: {problem}")
+                result.skip_examples.append((line, str(problem)))
             continue
         campaign = totals.get(campaign_id)
         if campaign is None:
@@ -133,8 +148,31 @@ def aggregate(header: list[str] | None, rows: Iterable[list[str]], strict: bool 
         campaign.clicks += clicks
         campaign.spend_cents += spend_cents
         campaign.conversions += conversions
-    result.rows = line - 1
+    result.rows = line - first_line + 1
     return result
+
+
+def merge(parts: Iterable[Aggregation]) -> Aggregation:
+    """Combine aggregations of consecutive chunks of one file, given in file order.
+
+    Each part numbers its lines from 1; skip examples are shifted to file line numbers (header = line 1).
+    """
+    merged = Aggregation()
+    for part in parts:
+        offset = 1 + merged.rows
+        for campaign_id, campaign in part.totals.items():
+            total = merged.totals.get(campaign_id)
+            if total is None:
+                total = merged.totals[campaign_id] = CampaignTotals(campaign_id)
+            total.impressions += campaign.impressions
+            total.clicks += campaign.clicks
+            total.spend_cents += campaign.spend_cents
+            total.conversions += campaign.conversions
+        merged.rows += part.rows
+        merged.skipped += part.skipped
+        merged.skip_examples.extend((line + offset, reason) for line, reason in part.skip_examples)
+    del merged.skip_examples[MAX_SKIP_EXAMPLES:]
+    return merged
 
 
 def top_by_ctr(totals: dict[str, CampaignTotals], n: int = 10) -> list[CampaignTotals]:
