@@ -6,7 +6,7 @@ Date: 2026-12-03. Each case runs `python aggregator.py --input <input> --output 
 
 | Item | Value |
 |---|---|
-| Commit | b4811a7 |
+| Commit | 254a475 |
 | CPU | Apple M4 |
 | Cores | 10 |
 | RAM | 16 GB |
@@ -15,6 +15,8 @@ Date: 2026-12-03. Each case runs `python aggregator.py --input <input> --output 
 | Polars | 1.42.1 |
 | Disk | SSD |
 | Input | data/ad_data.csv (1,043 MB) |
+| Load before | 1.92 / 5.38 / 5.88 (1 / 5 / 15 min) |
+| Swap before | 450 MB used |
 
 ## Results
 
@@ -22,7 +24,7 @@ Date: 2026-12-03. Each case runs `python aggregator.py --input <input> --output 
 
 | Case | Median time | Min–max | Peak RSS (median) |
 |---|---|---|---|
-| `(default)` | 26.64 s | 26.62–27.02 s | 17 MB |
+| `--strategy streaming` | 26.65 s | 26.57–27.09 s | 19 MB |
 
 ## Method and limits
 

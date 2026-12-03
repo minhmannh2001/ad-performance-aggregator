@@ -9,8 +9,8 @@ commit the log.
 
 ## Acceptance criteria
 
-- [ ] Log shows time and summed peak RSS for every worker count
-- [ ] Log committed alongside the streaming one
+- [x] Log shows time and summed peak RSS for every worker count
+- [x] Log committed alongside the streaming one
 
 ## Blocked by
 

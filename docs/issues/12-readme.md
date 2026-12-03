@@ -13,6 +13,7 @@ The README covering everything the challenge requires plus the design write-up (
 - [ ] Top-10 tables with a higher-precision CTR view explaining identical printed values
 - [ ] Design decisions: streaming, rejected in-memory approach with estimate, parallel and its limitation, numeric contract, malformed-row policy including no date/logic validation
 - [ ] Benchmarks: stage table, worker scaling, machine, method and limits, links to logs
+- [ ] Explain the `parallel` run-to-run variance on P/E-core Apple silicon with the observed range (see CLAUDE.md "Open questions")
 - [ ] stdlib vs Polars parsing differences table
 - [ ] Every command in the README runs verbatim
 - [ ] Candidate approved

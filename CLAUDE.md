@@ -135,7 +135,17 @@ Facts measured on the real file:
 
 ## Open questions
 
-None. All design branches resolved; next step is stage 1.
+None blocking. Follow-ups to improve later:
+
+- **`parallel` timings vary a lot on Apple M4 (4 P-cores + 6 E-cores)** (found in issue #8, 2026-12-03).
+  `streaming` is stable (~26.6–28.5s), but the same `parallel` config swings run to run: 10 workers took 5.4s
+  (several runs) and 10–13s (others); 2 workers 15.9–66.7s within one 5-run case; 4 workers slower than 2 at
+  times. Ruled out: background apps (closed, swap ~450MB), thermal throttling (no warnings, single-core speed
+  unchanged), stragglers from equal chunks (workers×8 chunks with `imap` gave no gain, scratch experiment).
+  Unproven hypothesis: macOS places worker processes on P vs E cores differently between runs (E-cores are
+  several times slower for this workload). Next steps: watch `sudo powermetrics --samplers cpu_power` during a
+  run; try `taskpolicy`/QoS; compare on a homogeneous-core Linux box. README reports the observed range honestly
+  instead of a single best number. Benchmark logs now record load average + swap before measuring
 
 ## PROMPTS.md
 
