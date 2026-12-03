@@ -19,6 +19,9 @@ def typed_text(entry):
     """Return what the user typed, or None if the entry is not a typed prompt."""
     if entry.get("type") != "user" or entry.get("isMeta"):
         return None
+    # Injected by Claude Code, not typed: background-task notifications and the summary written after compaction.
+    if entry.get("promptSource") == "system" or entry.get("isCompactSummary"):
+        return None
     content = entry["message"]["content"]
     if isinstance(content, list):
         if any(part.get("type") == "tool_result" for part in content):
